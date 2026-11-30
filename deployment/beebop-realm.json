@@ -1,0 +1,114 @@
+{
+  "realm": "beebop",
+  "displayName": "Beebop",
+  "enabled": true,
+  "sslRequired": "all",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": false,
+  "bruteForceProtected": true,
+  "defaultSignatureAlgorithm": "RS256",
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 28800,
+  "eventsEnabled": true,
+  "adminEventsEnabled": true,
+  "enabledEventTypes": ["LOGIN", "LOGIN_ERROR", "LOGOUT", "LOGOUT_ERROR", "UPDATE_TOTP", "REMOVE_TOTP"],
+  "otpPolicyType": "totp",
+  "otpPolicyAlgorithm": "HmacSHA1",
+  "otpPolicyDigits": 6,
+  "otpPolicyPeriod": 30,
+  "browserFlow": "beebop browser",
+  "roles": {
+    "realm": [
+      {"name": "admin", "description": "Review recordings and view the application audit log"},
+      {"name": "reviewer", "description": "Upload, review, correct and export recordings"},
+      {"name": "viewer", "description": "View and play recordings"}
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "beebop",
+      "name": "Beebop",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["${BEEBOP_PUBLIC_ORIGIN}/*"],
+      "webOrigins": ["${BEEBOP_PUBLIC_ORIGIN}"],
+      "rootUrl": "${BEEBOP_PUBLIC_ORIGIN}",
+      "baseUrl": "/",
+      "defaultClientScopes": ["profile", "email", "roles", "acr"],
+      "optionalClientScopes": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "minimum.acr.value": "2",
+        "default.acr.values": "2",
+        "post.logout.redirect.uris": "+",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "beebop audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "beebop",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "authenticatorConfig": [
+    {"alias": "beebop level 1", "config": {"loa-condition-level": "1", "loa-max-age": "28800"}},
+    {"alias": "beebop level 2", "config": {"loa-condition-level": "2", "loa-max-age": "28800"}}
+  ],
+  "authenticationFlows": [
+    {
+      "alias": "beebop browser",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {"authenticator": "auth-cookie", "authenticatorFlow": false, "requirement": "ALTERNATIVE", "priority": 10},
+        {"flowAlias": "beebop factors", "authenticatorFlow": true, "requirement": "ALTERNATIVE", "priority": 20}
+      ]
+    },
+    {
+      "alias": "beebop factors",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {"flowAlias": "beebop password", "authenticatorFlow": true, "requirement": "CONDITIONAL", "priority": 10},
+        {"flowAlias": "beebop totp", "authenticatorFlow": true, "requirement": "CONDITIONAL", "priority": 20}
+      ]
+    },
+    {
+      "alias": "beebop password",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {"authenticator": "conditional-level-of-authentication", "authenticatorConfig": "beebop level 1", "authenticatorFlow": false, "requirement": "REQUIRED", "priority": 10},
+        {"authenticator": "auth-username-password-form", "authenticatorFlow": false, "requirement": "REQUIRED", "priority": 20}
+      ]
+    },
+    {
+      "alias": "beebop totp",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {"authenticator": "conditional-level-of-authentication", "authenticatorConfig": "beebop level 2", "authenticatorFlow": false, "requirement": "REQUIRED", "priority": 10},
+        {"authenticator": "auth-otp-form", "authenticatorFlow": false, "requirement": "REQUIRED", "priority": 20}
+      ]
+    }
+  ]
+}

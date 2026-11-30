@@ -1,0 +1,245 @@
+name: beebop
+
+x-backend: &backend-env
+  DATABASE_URL: postgresql+psycopg://beebop:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres/beebop
+  REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD}@redis:6379/0
+  S3_ENDPOINT: minio:9000
+  S3_ACCESS_KEY: ${S3_ACCESS_KEY:?Set S3_ACCESS_KEY}
+  S3_SECRET_KEY: ${S3_SECRET_KEY:?Set S3_SECRET_KEY}
+  S3_BUCKET: beebop-audio
+  S3_SECURE: "false"
+  S3_SSE: AES256
+
+x-database: &database
+  image: postgres:16
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+    interval: 5s
+    timeout: 3s
+    retries: 15
+
+services:
+  postgres:
+    <<: *database
+    environment:
+      POSTGRES_USER: beebop
+      POSTGRES_DB: beebop
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - type: bind
+        source: ${BEEBOP_DATA_ROOT:?Set BEEBOP_DATA_ROOT}/postgres
+        target: /var/lib/postgresql/data
+        bind:
+          create_host_path: false
+    networks: [private]
+
+  identity-db:
+    <<: *database
+    environment:
+      POSTGRES_USER: keycloak
+      POSTGRES_DB: keycloak
+      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?Set KEYCLOAK_DB_PASSWORD}
+    volumes:
+      - type: bind
+        source: ${BEEBOP_DATA_ROOT:?Set BEEBOP_DATA_ROOT}/keycloak
+        target: /var/lib/postgresql/data
+        bind:
+          create_host_path: false
+    networks: [identity-data]
+
+  redis:
+    image: redis:7.4-bookworm
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD}"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    volumes:
+      - type: bind
+        source: ${BEEBOP_DATA_ROOT:?Set BEEBOP_DATA_ROOT}/redis
+        target: /data
+        bind:
+          create_host_path: false
+    networks: [private]
+
+  minio:
+    image: beebop-minio:local
+    build:
+      context: .
+      dockerfile: deployment/minio.Dockerfile
+      target: store
+    restart: unless-stopped
+    command: ["server", "/data", "--address", ":9000"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD}
+      MINIO_KMS_SECRET_KEY: ${MINIO_KMS_SECRET_KEY:?Set MINIO_KMS_SECRET_KEY}
+      MINIO_BROWSER: "off"
+    volumes:
+      - type: bind
+        source: ${BEEBOP_DATA_ROOT:?Set BEEBOP_DATA_ROOT}/minio
+        target: /data
+        bind:
+          create_host_path: false
+    networks: [private]
+
+  minio-init:
+    image: beebop-minio-init:local
+    build:
+      context: .
+      dockerfile: deployment/minio.Dockerfile
+      target: client
+    depends_on: [minio]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?Set S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?Set S3_SECRET_KEY}
+    networks: [private]
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2-3
+    restart: unless-stopped
+    command: ["start", "--import-realm"]
+    depends_on:
+      identity-db:
+        condition: service_healthy
+    environment:
+      BEEBOP_PUBLIC_ORIGIN: ${BEEBOP_PUBLIC_ORIGIN:?Set BEEBOP_PUBLIC_ORIGIN}
+      KC_HOSTNAME: ${BEEBOP_PUBLIC_ORIGIN:?Set BEEBOP_PUBLIC_ORIGIN}/auth
+      KC_HTTP_ENABLED: "true"
+      KC_HTTP_RELATIVE_PATH: /auth
+      KC_PROXY_HEADERS: xforwarded
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://identity-db/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?Set KEYCLOAK_DB_PASSWORD}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USER:?Set KEYCLOAK_ADMIN_USER}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD}
+    volumes:
+      - ./deployment/beebop-realm.json:/opt/keycloak/data/import/beebop-realm.json:ro
+    networks: [auth, identity-data]
+
+  api:
+    image: beebop-api:local
+    build:
+      context: .
+      dockerfile: deployment/backend.Dockerfile
+      target: api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    environment:
+      <<: *backend-env
+      OIDC_ISSUER: ${BEEBOP_PUBLIC_ORIGIN:?Set BEEBOP_PUBLIC_ORIGIN}/auth/realms/beebop
+      OIDC_JWKS_URL: http://keycloak:8080/auth/realms/beebop/protocol/openid-connect/certs
+      OIDC_AUDIENCE: beebop
+      OIDC_CLIENT_ID: beebop
+      OIDC_REQUIRED_ACR: "2"
+      EVALUATION_REPORT: /evaluation/report.json
+    volumes:
+      - type: bind
+        source: ${BEEBOP_DATA_ROOT:?Set BEEBOP_DATA_ROOT}/evaluation
+        target: /evaluation
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/health', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=8g
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    networks: [private, app, auth]
+
+  worker:
+    image: beebop-worker:local
+    build:
+      context: .
+      dockerfile: deployment/backend.Dockerfile
+      target: worker
+    restart: unless-stopped
+    init: true
+    gpus:
+      - driver: nvidia
+        count: 1
+    depends_on:
+      api:
+        condition: service_healthy
+    dns: 127.0.0.1
+    environment:
+      <<: *backend-env
+      BEEBOP_MODEL_DIR: /models
+      BEEBOP_DEVICE: cuda:0
+      BEEBOP_RECONCILER_PYTHON: /opt/beebop-reconciler/bin/python
+      BEEBOP_VLLM_MEMORY_FRACTION: ${BEEBOP_VLLM_MEMORY_FRACTION:-0.85}
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      PYANNOTE_METRICS_ENABLED: "0"
+      VLLM_NO_USAGE_STATS: "1"
+      DO_NOT_TRACK: "1"
+      HOME: /tmp
+      XDG_CACHE_HOME: /tmp/beebop-cache
+      VLLM_CACHE_ROOT: /tmp/vllm-cache
+      TRITON_CACHE_DIR: /tmp/triton-cache
+      TORCHINDUCTOR_CACHE_DIR: /tmp/torchinductor-cache
+      CUBLAS_WORKSPACE_CONFIG: ":4096:8"
+      PYTHONHASHSEED: "0"
+    volumes:
+      - type: bind
+        source: ${BEEBOP_MODEL_DIR:?Set BEEBOP_MODEL_DIR}
+        target: /models
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    shm_size: 2gb
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,exec,size=16g
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    networks: [private]
+
+  web:
+    image: beebop-web:local
+    build:
+      context: .
+      dockerfile: deployment/frontend.Dockerfile
+      args:
+        BEEBOP_PUBLIC_ORIGIN: ${BEEBOP_PUBLIC_ORIGIN:?Set BEEBOP_PUBLIC_ORIGIN}
+    restart: unless-stopped
+    depends_on: [api, keycloak]
+    ports:
+      - "${BEEBOP_BIND_IP:-127.0.0.1}:${BEEBOP_HTTPS_PORT:-443}:443"
+    dns: 127.0.0.1
+    volumes:
+      - ${BEEBOP_TLS_DIR:?Set BEEBOP_TLS_DIR}:/etc/nginx/tls:ro
+    networks: [ingress, app, auth]
+
+networks:
+  private:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  app:
+    internal: true
+  auth:
+    internal: true
+  identity-data:
+    internal: true
+  ingress: {}

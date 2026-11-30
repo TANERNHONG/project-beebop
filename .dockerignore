@@ -1,0 +1,17 @@
+**
+!deployment/
+!deployment/**/*
+!backend/
+!backend/requirements*.txt
+!backend/beebop/
+!backend/beebop/**/*
+!frontend/
+!frontend/**/*
+!evaluation/
+!evaluation/**/*.py
+frontend/node_modules
+frontend/dist
+frontend/.env*
+frontend/public/samples
+**/__pycache__
+**/*.pyc

@@ -1,0 +1,6 @@
+charset-normalizer==3.4.4
+jiwer==4.0.0
+lhotse==1.27.0
+meeteval==0.4.3
+praat-textgrids==1.4.0
+pyannote.metrics==4.2.0

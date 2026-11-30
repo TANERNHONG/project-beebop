@@ -1,0 +1,2 @@
+# Separate environment because MERaLiON's vLLM range excludes Qwen3.5 support.
+vllm==0.17.1

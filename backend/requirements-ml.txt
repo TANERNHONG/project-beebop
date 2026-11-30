@@ -1,0 +1,12 @@
+# NVIDIA Linux worker. Keep PyTorch and TorchCodec on the vLLM 0.16 ABI.
+torch==2.9.1
+torchaudio==2.9.1
+torchcodec==0.9.1
+numpy==2.2.6
+transformers==4.57.6
+pyannote.audio==4.1.1
+vllm==0.16.0
+meralion-3-asr==0.1.0
+qwen-asr==0.0.6
+uroman==1.3.1.1
+webrtcvad-wheels==2.0.14.post1

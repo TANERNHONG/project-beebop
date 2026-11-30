@@ -1,0 +1,11 @@
+.scratch/
+.env
+.venv/
+.venv-mirror/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+frontend/node_modules/
+frontend/dist/
+models/
+data/
