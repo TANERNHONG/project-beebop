@@ -24,6 +24,37 @@ function initials(name: string, index: number) {
   return /^Speaker [A-Z]$/.test(name) ? name.at(-1) : String.fromCharCode(65 + index % 26)
 }
 
+/* International Code of Signals colours and the flags for A to J, drawn on a 30 x 22 field. */
+const ics = { w: '#f7f6f1', b: '#1c4f9c', r: '#c8281e', y: '#f4c300', k: '#151515' }
+const swallowtail = '0,0 30,0 22,11 30,22 0,22'
+const signalFlags: Record<string, { outline?: string; parts: [string, keyof typeof ics][] }> = {
+  A: { outline: swallowtail, parts: [['0,0 13,0 13,22 0,22', 'w'], ['13,0 30,0 22,11 30,22 13,22', 'b']] },
+  B: { outline: swallowtail, parts: [[swallowtail, 'r']] },
+  C: { parts: [['0,0 30,0 30,4.4 0,4.4', 'b'], ['0,4.4 30,4.4 30,8.8 0,8.8', 'w'], ['0,8.8 30,8.8 30,13.2 0,13.2', 'r'],
+    ['0,13.2 30,13.2 30,17.6 0,17.6', 'w'], ['0,17.6 30,17.6 30,22 0,22', 'b']] },
+  D: { parts: [['0,0 30,0 30,5.5 0,5.5', 'y'], ['0,5.5 30,5.5 30,16.5 0,16.5', 'b'], ['0,16.5 30,16.5 30,22 0,22', 'y']] },
+  E: { parts: [['0,0 30,0 30,11 0,11', 'b'], ['0,11 30,11 30,22 0,22', 'r']] },
+  F: { parts: [['0,0 30,0 30,22 0,22', 'w'], ['15,0 30,11 15,22 0,11', 'r']] },
+  G: { parts: [0, 1, 2, 3, 4, 5].map((stripe): [string, keyof typeof ics] => [`${stripe * 5},0 ${stripe * 5 + 5},0 ${stripe * 5 + 5},22 ${stripe * 5},22`, stripe % 2 ? 'b' : 'y']) },
+  H: { parts: [['0,0 15,0 15,22 0,22', 'w'], ['15,0 30,0 30,22 15,22', 'r']] },
+  I: { parts: [['0,0 30,0 30,22 0,22', 'y']] },
+  J: { parts: [['0,0 30,0 30,7.33 0,7.33', 'b'], ['0,7.33 30,7.33 30,14.67 0,14.67', 'w'], ['0,14.67 30,14.67 30,22 0,22', 'b']] },
+}
+
+/** A speaker's mark: their letter's signal flag over a bar in their lane colour, or a lettered badge past J. */
+function SpeakerMark({ name, index, small = false }: { name: string; index: number; small?: boolean }) {
+  const letter = initials(name, index) ?? '?'
+  const flag = signalFlags[letter]
+  if (!flag) return <span className={`speaker-avatar ${small ? 'small' : ''}`} style={speakerColor(index)} title={name}>{letter}</span>
+  return <span className={`speaker-flag ${small ? 'small' : ''}`} style={speakerColor(index)} title={`${name} · signal flag ${letter}`} role="img" aria-label={name}>
+    <svg viewBox="-1 -1 32 24" aria-hidden="true">
+      {flag.parts.map(([points, colour], part) => <polygon key={part} points={points} fill={ics[colour]} />)}
+      {letter === 'I' && <circle cx="15" cy="11" r="5.5" fill={ics.k} />}
+      <polygon points={flag.outline ?? '0,0 30,0 30,22 0,22'} fill="none" stroke="#0e223366" strokeWidth=".9" />
+    </svg>
+  </span>
+}
+
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 const tokens = (text: string) => text.trim().split(/\s+/).filter(Boolean)
 const compose = (...parts: string[]) => parts.filter(Boolean).join(' ')
@@ -87,6 +118,14 @@ function describeFlag(segment: Segment, span: FlagSpan): [string, 'amber' | 'blu
   return ['Second listen', 'amber']
 }
 
+/** Ticks for the draft-mark ruler: a round interval that gives about six to eight labelled marks. */
+function draftMarks(duration: number) {
+  const step = [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600].find(value => duration / value <= 8) ?? 7200
+  const marks: { at: number; major: boolean }[] = []
+  for (let at = 0; at <= duration + 1e-6; at += step / 4) marks.push({ at, major: Math.round(at / step * 4) % 4 === 0 })
+  return marks
+}
+
 function AudioPanel({ row, speakers, position, playing, speed, onSpeed, onToggle, onSeek, onTime, playerRef, report }: {
   row: Recording
   speakers: [string, string][]
@@ -121,10 +160,16 @@ function AudioPanel({ row, speakers, position, playing, speed, onSpeed, onToggle
         <span />
         <Wave row={row} position={position} playerRef={playerRef} onSeek={onSeek} onTime={onTime} report={report} />
         <div className="mobile-times" aria-hidden="true"><span>{fmtTime(position, true)}</span><span>{fmtTime(row.duration)}</span></div>
+        <span />
+        <div className="draft-ruler" aria-hidden="true">{draftMarks(row.duration).map(({ at, major }) => {
+          const left = at / total * 100
+          return <Fragment key={at}><i className={major ? 'major' : undefined} style={{ left: `${left}%` }} />
+            {major && <span className={left > 92 ? 'end' : undefined} style={{ left: `${left}%` }}>{fmtTime(at)}</span>}</Fragment>
+        })}</div>
         {speakers.map(([label, name], index) => {
           const ranges = turns.filter(turn => turn.speaker === label)
           return <Fragment key={label}>
-            <span className="speaker-avatar small" style={speakerColor(index)} title={name}>{initials(name, index)}</span>
+            <SpeakerMark name={name} index={index} small />
             <div className="lane" style={speakerColor(index)} aria-label={`${name} timeline`}>
               {ranges.map((turn, i) => <button className="lane-block" key={i} style={{
                 left: `${turn.start / total * 100}%`, width: `${Math.max((turn.end - turn.start) / total * 100, .4)}%`,
@@ -173,7 +218,7 @@ function Wave({ row, position, onSeek, onTime, playerRef, report }: {
     const wave = WaveSurfer.create({
       container: container.current, url, peaks: peaks.current.length ? [peaks.current] : undefined,
       duration: audioDuration, height: 72, barWidth: 4, barGap: 2, barRadius: 3,
-      waveColor: cssColor('--wave'), progressColor: cssColor('--wave-progress'), cursorColor: cssColor('--red'), cursorWidth: 2,
+      waveColor: cssColor('--wave'), progressColor: cssColor('--wave-progress'), cursorColor: cssColor('--accent'), cursorWidth: 2,
       normalize: true, plugins: [plugin],
     })
     playerRef.current = wave
@@ -197,7 +242,7 @@ function Wave({ row, position, onSeek, onTime, playerRef, report }: {
   }, [url, audioDuration, playerRef])
 
   useEffect(() => {
-    playerRef.current?.setOptions({ waveColor: cssColor('--wave'), progressColor: cssColor('--wave-progress'), cursorColor: cssColor('--red') })
+    playerRef.current?.setOptions({ waveColor: cssColor('--wave'), progressColor: cssColor('--wave-progress'), cursorColor: cssColor('--accent') })
   }, [theme, playerRef])
 
   useEffect(() => {
@@ -205,7 +250,7 @@ function Wave({ row, position, onSeek, onTime, playerRef, report }: {
     if (!regions.current || !ready) return
     regions.current.clearRegions()
     for (const segment of row.segments.filter(s => s.flags.length && !s.resolved)) {
-      regions.current.addRegion({ start: segment.start, end: segment.end, color: '#ed30231e', drag: false, resize: false })
+      regions.current.addRegion({ start: segment.start, end: segment.end, color: '#f2b2003d', drag: false, resize: false })
     }
   }, [row.segments, ready])
 
@@ -265,13 +310,15 @@ function Utterance({ segment, open, active, onFlag, onSeek }: {
   })}</p>
 }
 
-export function Review({ row, canEdit, search, onChange, notify, toolbar }: {
+export function Review({ row, canEdit, search, onChange, notify, toolbar, inspectorOpen, onShowInspector }: {
   row: Recording
   canEdit: boolean
   search: string
   onChange: (updated: Recording) => void
   notify: (message: string) => void
   toolbar: HTMLElement | null
+  inspectorOpen: boolean
+  onShowInspector: () => void
 }) {
   const [tab, setTab] = useState<'review' | 'pipeline'>('review')
   const [activeId, setActiveId] = useState<string | undefined>(row.segments.find(s => s.flags.length && !s.resolved)?.id)
@@ -326,6 +373,7 @@ export function Review({ row, canEdit, search, onChange, notify, toolbar }: {
   }
 
   function focusFlag(segment: Segment, start = segment.start, play = false) {
+    if (!inspectorOpen) onShowInspector()
     setActiveId(segment.id)
     setChoice(null)
     setTyped('')
@@ -454,7 +502,7 @@ export function Review({ row, canEdit, search, onChange, notify, toolbar }: {
         ? span.current === top.phrase ? ' SEA-LION picked the majority reading.' : ' SEA-LION picked another reading.' : ''}`
       : 'No majority, so you decide.'
 
-  return <div className="workbench">
+  return <div className={`workbench ${inspectorOpen ? '' : 'inspector-collapsed'}`}>
     {toolbar && createPortal(<div className="more-wrap">
       <button className="icon-button" aria-label="More actions" aria-expanded={menu === 'more'}
         onClick={() => setMenu(menu === 'more' ? null : 'more')}><Ellipsis size={22} /></button>
@@ -466,9 +514,9 @@ export function Review({ row, canEdit, search, onChange, notify, toolbar }: {
       </div>}
     </div>, toolbar)}
     <main className="review-main">
-      <div className="review-heading">
+      <div className="review-heading marine-banner">
         <p className="kicker">Recording <span>·</span> Uploaded {formattedDate(row.created_at)}</p>
-        <div className="title-line"><h1>{row.name}</h1>{flags.length ? <Pill tone="red">{flags.length} {flags.length === 1 ? 'flag' : 'flags'} open</Pill> : row.status === 'reviewed' && <Pill tone="green">Reviewed</Pill>}</div>
+        <div className="title-line"><h1>{row.name}</h1>{flags.length ? <Pill tone="blue">{flags.length} {flags.length === 1 ? 'flag' : 'flags'} open</Pill> : row.status === 'reviewed' && <Pill tone="green">Reviewed</Pill>}</div>
         <div className="recording-actions">
           <p className="recording-meta mono">{fmtTime(row.duration)} · 16 kHz mono working copy
             {row.archive_format && ` · ${row.archive_format} archived`}
@@ -498,7 +546,7 @@ export function Review({ row, canEdit, search, onChange, notify, toolbar }: {
             const index = Math.max(0, speakers.findIndex(([label]) => label === segment.speaker))
             const open = segment.flags.length > 0 && !segment.resolved
             return <article key={segment.id} className={`transcript-row ${segment.id === active?.id ? 'active-row' : ''}`}>
-              <span className="speaker-avatar" style={speakerColor(index)}>{initials(segment.speaker_name, index)}</span>
+              <SpeakerMark name={segment.speaker_name} index={index} />
               <div>
                 <div className="segment-meta"><strong>{segment.speaker_name}</strong>
                   <button className="time-link mono" onClick={() => seek(segment.start, true)}>{fmtTime(segment.start, true)}</button>
@@ -514,7 +562,7 @@ export function Review({ row, canEdit, search, onChange, notify, toolbar }: {
         <div className="shortcuts mono">Space play · J / L seek 5 s{canEdit ? ' · Enter accept · E edit' : ''}</div>
       </Panel>
     </main>
-    <aside className="inspector">
+    <aside id="review-inspector" className="inspector" aria-label="Review sidebar" hidden={!inspectorOpen}>
       <div className="inspector-tabs" role="tablist" aria-label="Recording details">
         <button role="tab" aria-selected={tab === 'review'} onClick={() => setTab('review')}>Review</button>
         <button role="tab" aria-selected={tab === 'pipeline'} onClick={() => setTab('pipeline')}>Pipeline</button>
@@ -568,7 +616,7 @@ export function Review({ row, canEdit, search, onChange, notify, toolbar }: {
           {[previous, active].filter((segment): segment is Segment => !!segment).map(segment => {
             const index = Math.max(0, speakers.findIndex(([label]) => label === segment.speaker))
             return <article key={segment.id}>
-              <span className="speaker-avatar" style={speakerColor(index)}>{initials(segment.speaker_name, index)}</span>
+              <SpeakerMark name={segment.speaker_name} index={index} />
               <button className="time-link mono" onClick={() => seek(segment.start, true)}>{fmtTime(segment.start, true)}</button>
               <p>{segment === active ? <>{span.before} <strong>{answer}</strong> {span.after}</> : segment.text}</p>
             </article>
@@ -577,8 +625,8 @@ export function Review({ row, canEdit, search, onChange, notify, toolbar }: {
         <section className="speakers-section">
           <h2 className="field-label">Speakers</h2>
           {speakers.map(([label, name], index) => <div className="speaker-row" key={label}>
-            <span style={speakerColor(index)}><i />{name}</span>
-            {canEdit && <button className="plain red-text" onClick={() => openSpeakers('rename', label)}>Rename</button>}
+            <span><SpeakerMark name={name} index={index} small />{name}</span>
+            {canEdit && <button className="plain accent-text" onClick={() => openSpeakers('rename', label)}>Rename</button>}
           </div>)}
           {canEdit && speakers.length > 0 && <button className="plain secondary" onClick={() => openSpeakers(speakers.length > 1 ? 'merge' : 'split')}>Merge or split speakers</button>}
         </section>
@@ -592,7 +640,7 @@ export function Review({ row, canEdit, search, onChange, notify, toolbar }: {
       </>}
       </div>
     </aside>
-    {active && span && canEdit && <div className="mobile-bar">
+    {inspectorOpen && active && span && canEdit && <div className="mobile-bar">
       <button className="raised" aria-label="Previous flag" disabled={flags.length < 2} onClick={() => moveFlag(-1)}><ChevronLeft size={22} /></button>
       <button className="raised primary" disabled={busy} onClick={accept}><span>Accept {answer || 'omission'}</span></button>
       <button className="raised" aria-label="Next flag" disabled={flags.length < 2} onClick={() => moveFlag(1)}><ChevronRight size={22} /></button>

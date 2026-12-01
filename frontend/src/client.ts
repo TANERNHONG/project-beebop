@@ -18,6 +18,22 @@ export const identity = issuer ? new UserManager({
   stateStore: new WebStorageStateStore({ store: window.sessionStorage }),
 }) : null
 
+function keycloakLinks() {
+  if (!issuer) return null
+  const url = new URL(issuer, location.origin)
+  const realm = url.pathname.match(/^(.*)\/realms\/[^/]+\/?$/)
+  if (!realm || !['https:', 'http:'].includes(url.protocol)) return null
+  const account = url.origin + url.pathname.replace(/\/$/, '') + '/account/'
+  return {
+    account,
+    factors: account + 'account-security/signing-in',
+    sessions: account + 'account-security/device-activity',
+    admin: url.origin + realm[1] + '/admin/',
+  }
+}
+
+export const accountLinks = keycloakLinks()
+
 let accessToken: string | undefined
 export const setToken = (token?: string) => { accessToken = token }
 

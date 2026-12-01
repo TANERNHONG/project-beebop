@@ -1,34 +1,56 @@
 import { useEffect, useRef, useState } from 'react'
-import { AudioLines, ChartNoAxesColumnIncreasing, Contrast, Database, History, List, LogOut, Menu, Moon, Search, Sun, Upload, X } from 'lucide-react'
+import { House, Menu, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Search, Upload, X } from 'lucide-react'
 import { AuditLog, Evaluation, Training } from './Auxiliary'
 import { demo, download, identity, request, setToken } from './client'
+import { Home, features, type Page } from './Home'
 import Recordings from './Recordings'
 import { Review, ReviewEmpty } from './Review'
+import { SettingsMenu, SettingsPage } from './Settings'
 import { fmtTime, type AuditEvent, type Edit, type Profile, type Recording, type RecordingSummary } from './types'
-import { Pill, useTheme, type ThemeChoice } from './ui'
+import { Pill, useTheme } from './ui'
 
-const themeOrder: ThemeChoice[] = ['system', 'light', 'dark']
-const themeIcons = { system: Contrast, light: Sun, dark: Moon }
-
-const navigation = [
-  { id: 'recordings', label: 'Recordings', icon: List },
-  { id: 'review', label: 'Review', icon: AudioLines },
-  { id: 'evaluation', label: 'Evaluation', icon: ChartNoAxesColumnIncreasing },
-  { id: 'training', label: 'Training data', icon: Database },
-  { id: 'audit', label: 'Audit log', icon: History },
-] as const
-type Page = typeof navigation[number]['id']
-type Location = { page: Page; recordingId?: string }
+const homeItem = { id: 'home', label: 'Home', icon: House } as const
+type Location = { page: Page; detail?: string }
 
 function route(): Location {
-  const [requested, id] = window.location.hash.slice(1).split('/')
-  const page = navigation.find(item => item.id === requested)?.id
-  return { page: page ?? (demo ? 'review' : 'recordings'), recordingId: id }
+  const [requested, detail] = window.location.hash.slice(1).split('/')
+  const page = features.find(item => item.id === requested)?.id ?? 'home'
+  return { page, detail }
+}
+
+/** The brand mark: a brass-rimmed porthole with a waveform behind the glass. */
+function Porthole() {
+  const bolts = [0, 60, 120, 180, 240, 300].map(angle => [18 + 15.2 * Math.cos(angle * Math.PI / 180), 18 + 15.2 * Math.sin(angle * Math.PI / 180)])
+  return <svg className="brand-icon" viewBox="0 0 36 36" width="38" height="38" aria-hidden="true">
+    <circle cx="18" cy="18" r="17.5" fill="#b8892e" />
+    <path d="M18 .5a17.5 17.5 0 0 1 17.5 17.5H.5A17.5 17.5 0 0 1 18 .5Z" fill="#d9ab4b" />
+    {bolts.map(([x, y]) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.15" fill="#f4dc98" />)}
+    <circle cx="18" cy="18" r="12.4" fill="#7a5a1c" />
+    <circle cx="18" cy="18" r="11.2" fill="#123a5c" />
+    <path d="M18 6.8a11.2 11.2 0 0 0-11.2 11.2h22.4A11.2 11.2 0 0 0 18 6.8Z" fill="#1b4c74" />
+    <g stroke="#eef6fb" strokeWidth="2" strokeLinecap="round">
+      <path d="M12 16v4M15 13v10M18 11v14M21 14v8M24 16.5v3" />
+    </g>
+    <path d="M10.5 13.5a8.5 8.5 0 0 1 5-5" stroke="#ffffff70" strokeWidth="1.4" fill="none" strokeLinecap="round" />
+  </svg>
 }
 
 function Brand() {
-  return <span className="brand"><span className="brand-icon"><AudioLines size={20} strokeWidth={2.5} /></span>
-    <span>Bee<span>bop</span></span></span>
+  return <span className="brand"><Porthole /><strong className="brand-copy">Beebop</strong></span>
+}
+
+const compactLayout = window.matchMedia('(max-width: 760px)')
+
+function usePanelVisibility(panel: 'navigation' | 'review') {
+  const key = `beebop-panel-${panel}`
+  const [open, setOpen] = useState(() => {
+    try { return window.localStorage.getItem(key) !== 'closed' } catch { return true }
+  })
+  function choose(value: boolean) {
+    try { window.localStorage.setItem(key, value ? 'open' : 'closed') } catch { /* Keep the choice for this tab. */ }
+    setOpen(value)
+  }
+  return [open, choose] as const
 }
 
 export function App() {
@@ -43,7 +65,9 @@ export function App() {
   const [reviewQuery, setReviewQuery] = useState('')
   const [sidebarQuery, setSidebarQuery] = useState('')
   const [showMobileNav, setShowMobileNav] = useState(false)
-  const [accountOpen, setAccountOpen] = useState(false)
+  const [isCompact, setCompact] = useState(compactLayout.matches)
+  const [navigationOpen, setNavigationOpen] = usePanelVisibility('navigation')
+  const [inspectorOpen, setInspectorOpen] = usePanelVisibility('review')
   const [report, setReport] = useState<unknown>(null)
   const [changes, setChanges] = useState<Edit[]>([])
   const [events, setEvents] = useState<AuditEvent[]>([])
@@ -51,13 +75,15 @@ export function App() {
   const [authError, setAuthError] = useState('')
   const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null)
   const theme = useTheme()
-  const ThemeIcon = themeIcons[theme.choice]
-  const nextTheme = themeOrder[(themeOrder.indexOf(theme.choice) + 1) % themeOrder.length]
+  const drawerOpen = isCompact && showMobileNav
+  const navigationVisible = isCompact ? drawerOpen : navigationOpen
+  const navigationTrigger = useRef<HTMLButtonElement>(null)
+  const drawerClose = useRef<HTMLButtonElement>(null)
   const search = useRef<HTMLInputElement>(null)
   const messageTimer = useRef<number>(0)
-  const navigate = (page: Page, recordingId?: string) => {
-    window.location.hash = page + (recordingId ? '/' + recordingId : '')
-    setLocation({ page, recordingId })
+  const navigate = (page: Page, detail?: string) => {
+    window.location.hash = page + (detail ? '/' + detail : '')
+    setLocation({ page, detail })
     setShowMobileNav(false)
   }
   function notify(text: string) {
@@ -82,6 +108,28 @@ export function App() {
       window.clearTimeout(messageTimer.current)
     }
   }, [])
+
+  useEffect(() => {
+    function layoutChange(event: MediaQueryListEvent) {
+      setCompact(event.matches)
+      if (!event.matches) setShowMobileNav(false)
+    }
+    compactLayout.addEventListener('change', layoutChange)
+    return () => compactLayout.removeEventListener('change', layoutChange)
+  }, [])
+
+  useEffect(() => {
+    if (!drawerOpen) return
+    drawerClose.current?.focus()
+    function escape(event: KeyboardEvent) {
+      if (event.key === 'Escape') setShowMobileNav(false)
+    }
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('keydown', escape)
+      navigationTrigger.current?.focus()
+    }
+  }, [drawerOpen])
 
   useEffect(() => {
     if (!identity) return
@@ -171,8 +219,8 @@ export function App() {
   const canEdit = isAdmin || (profile?.roles.includes('reviewer') ?? false)
   const activeJobs = library.some(item => item.status === 'queued' || item.status === 'processing')
   const ready = library.filter(item => item.status === 'needs_review' || item.status === 'reviewed')
-  const chosen = location.recordingId ?? ready[0]?.id
   const page = location.page
+  const chosen = (page === 'review' ? location.detail : undefined) ?? ready[0]?.id
   const matches = ready.filter(item => item.name.toLocaleLowerCase().includes(sidebarQuery.toLocaleLowerCase()))
 
   async function loadLibrary() {
@@ -261,13 +309,18 @@ export function App() {
       </button>)}</section>
   }
 
-  const label = navigation.find(item => item.id === page)?.label
-  return <div className={`app-shell is-${page}`}>
-    {showMobileNav && <button className="mobile-scrim" aria-label="Close navigation" onClick={() => setShowMobileNav(false)} />}
-    <aside className={`sidebar ${showMobileNav ? 'is-open' : ''}`}>
-      <button className="brand-home" onClick={() => navigate('recordings')} aria-label="Beebop recordings"><Brand /></button>
+  const available = features.filter(item => item.id !== 'audit' || isAdmin)
+  const navigation = [homeItem, ...available.filter(item => item.id !== 'settings')]
+  const label = page === 'home' ? homeItem.label : features.find(item => item.id === page)?.label
+  return <div className={`app-shell is-${page} ${navigationOpen ? '' : 'nav-collapsed'}`}>
+    {drawerOpen && <div className="mobile-scrim" aria-hidden="true" onClick={() => setShowMobileNav(false)} />}
+    <aside id="workspace-navigation" className={`sidebar ${drawerOpen ? 'is-open' : ''}`}>
+      <div className="sidebar-header">
+        <button className="brand-home" onClick={() => navigate('home')} aria-label="Beebop home"><Brand /></button>
+        <button className="icon-button drawer-close" ref={drawerClose} onClick={() => setShowMobileNav(false)} aria-label="Close navigation"><X size={21} /></button>
+      </div>
       <nav aria-label="Workspace">
-        {navigation.filter(item => item.id !== 'audit' || isAdmin).map(({ label, id, icon: Icon }) => <button
+        {navigation.map(({ label, id, icon: Icon }) => <button
           key={id} className={`nav-link ${page === id ? 'active' : ''}`} aria-current={page === id ? 'page' : undefined}
           onClick={() => navigate(id)}><Icon size={18} /><span>{label}</span>
           {id === 'review' && library.some(item => item.status === 'needs_review') &&
@@ -282,10 +335,13 @@ export function App() {
         {!matches.length && sidebarQuery && <p className="muted">No matching recordings.</p>}
       </div>}
     </aside>
-    <div className="application">
+    <div className="application" inert={drawerOpen}>
       <header className="topbar">
         <div className="workspace-label">
-          <button className="icon-button mobile-toggle" aria-label="Open navigation" aria-expanded={showMobileNav} onClick={() => setShowMobileNav(true)}><Menu size={21} /></button>
+          <button className="icon-button panel-toggle" ref={navigationTrigger} aria-label={navigationVisible ? 'Collapse navigation' : 'Open navigation'}
+            aria-controls="workspace-navigation" aria-expanded={navigationVisible} title={navigationVisible ? 'Collapse navigation' : 'Open navigation'}
+            onClick={() => isCompact ? setShowMobileNav(!drawerOpen) : setNavigationOpen(!navigationOpen)}>{isCompact ? <Menu size={20} />
+              : navigationVisible ? <PanelLeftClose size={19} /> : <PanelLeftOpen size={19} />}</button>
           {row && page === 'review' ? <><strong className="desktop-title">{label}</strong><h1 className="mobile-title">{row.name}</h1></> : <strong>{label}</strong>}
           {demo && <Pill tone="amber">Sample data</Pill>}
         </div>
@@ -293,24 +349,24 @@ export function App() {
           aria-label="Search words or speakers" ref={search} value={reviewQuery} onChange={event => setReviewQuery(event.target.value)} /><kbd>Ctrl K</kbd></label>}
         <div className="header-tools">
           <span className="local-status"><i />{demo ? 'Offline demo' : 'Local inference'}</span>
-          <button className="icon-button theme-toggle" onClick={() => theme.choose(nextTheme)}
-            aria-label={`Theme: ${theme.choice}. Switch to ${nextTheme}`} title={`Theme: ${theme.choice}`}><ThemeIcon size={19} /></button>
+          {row && page === 'review' && <button className="icon-button panel-toggle" aria-label={inspectorOpen ? 'Collapse review sidebar' : 'Open review sidebar'}
+            aria-controls="review-inspector" aria-expanded={inspectorOpen} title={inspectorOpen ? 'Collapse review sidebar' : 'Open review sidebar'}
+            onClick={() => setInspectorOpen(!inspectorOpen)}>{inspectorOpen ? <PanelRightClose size={19} /> : <PanelRightOpen size={19} />}</button>}
           <div className="topbar-slot" ref={setToolbarSlot} />
-          <div className="account-wrap">
-            <button className="account" onClick={() => setAccountOpen(!accountOpen)} aria-label="Account" aria-expanded={accountOpen}>
-              {profile.name.split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}
-            </button>
-            {accountOpen && <div className="menu account-menu"><strong>{profile.name}</strong><span className="muted">{profile.roles.join(', ')}</span>
-              {!demo && <button onClick={() => void signOut()}><LogOut size={16} /> Sign out</button>}</div>}
-          </div>
+          <SettingsMenu profile={profile} onOpen={section => navigate('settings', section)} onSignOut={() => void signOut()} />
         </div>
       </header>
-      {page === 'review' ? row && chosen === row.id ? <Review key={row.id} row={row} search={reviewQuery} canEdit={canEdit} onChange={changeRow} notify={notify} toolbar={toolbarSlot} />
+      {page === 'home' ? <Home name={demo ? '' : profile.name.trim()} available={available} canEdit={canEdit} canUpload={canEdit && !demo} />
+      : page === 'review' ? row && chosen === row.id ? <Review key={row.id} row={row} search={reviewQuery} canEdit={canEdit} onChange={changeRow} notify={notify} toolbar={toolbarSlot}
+        inspectorOpen={inspectorOpen} onShowInspector={() => setInspectorOpen(true)} />
         : (loading || chosen) && !message ? <p className="app-empty muted">Loading transcript…</p> : <ReviewEmpty onUpload={() => navigate('recordings')} />
       : page === 'recordings' ? <Recordings recordings={libraryMatches ?? library} total={library.length} canEdit={canEdit} onUpload={upload} onOpen={id => navigate('review', id)} query={recordingQuery} onQuery={setRecordingQuery} />
       : page === 'evaluation' ? <Evaluation report={report} />
       : page === 'training' ? <Training changes={changes} canEdit={canEdit} onOpen={id => navigate('review', id)} recordings={library}
         onExport={async params => { await download(`/training/manifest?${params}`); notify('Training manifest exported') }} />
+      : page === 'settings' ? <SettingsPage profile={profile} section={location.detail} theme={theme.choice} onTheme={theme.choose}
+        navigationOpen={navigationOpen} reviewOpen={inspectorOpen} onNavigation={setNavigationOpen} onReview={setInspectorOpen}
+        onSelect={section => navigate('settings', section)} onSignOut={() => void signOut()} />
       : isAdmin ? <AuditLog events={events} /> : <p className="app-empty">The audit log requires an admin role.</p>}
     </div>
     {message && <div className="toast" role="status">{message}<button className="icon-button" aria-label="Dismiss message" onClick={() => setMessage('')}><X size={16} /></button></div>}
