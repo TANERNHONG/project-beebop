@@ -77,6 +77,8 @@ Users sign in through Keycloak with a TOTP code. Each user has one realm role.
 
 Uploads, views, edits, exports and sign-ins are all written to the audit log.
 
+Open **Settings** from the top bar to view your role and manage appearance, sign-in methods, and sessions. The [ST Marine access-management draft](docs/access-management.md) covers two-factor enrollment, recovery, role assignment, and pilot checks.
+
 ## Transcription guideline
 
 Reviewers follow [guideline v1.2](evaluation/guidelines.md). In brief: write discourse particles as lah, leh, lor, meh, hor, sia and ah, write Mandarin in Hanzi, and keep fillers. Every correction records the guideline version it was made under.

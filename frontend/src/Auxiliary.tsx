@@ -18,11 +18,11 @@ const models = [
 const singleModels = new Set(['meralion', 'polyglot', 'whisper'])
 
 const slices = [
-  { id: 'clean-two-speaker', label: '2-speaker', population: 40, source: 'Clean 2-speaker · Part 3 separate rooms', color: '#3183db' },
-  { id: 'room-audio', label: 'Room', population: 20, source: 'Room audio · Part 3 boundary mic', color: '#55565e' },
-  { id: 'code-switching', label: 'Code-switch', population: 20, source: 'Code-switching · Part 4', color: '#c84e27' },
-  { id: 'phone-calls', label: 'Phone', population: 20, source: 'Phone calls · Part 6', color: '#198f6b' },
-  { id: 'synthetic', label: 'Synthetic', population: 20, source: 'Synthetic 3–4 speakers', color: '#9e6500' },
+  { id: 'clean-two-speaker', label: '2-speaker', population: 40, source: 'Clean 2-speaker · Part 3 separate rooms', color: '#2f6a92' },
+  { id: 'room-audio', label: 'Room', population: 20, source: 'Room audio · Part 3 boundary mic', color: '#4a545c' },
+  { id: 'code-switching', label: 'Code-switch', population: 20, source: 'Code-switching · Part 4', color: '#a8321f' },
+  { id: 'phone-calls', label: 'Phone', population: 20, source: 'Phone calls · Part 6', color: '#1f7a52' },
+  { id: 'synthetic', label: 'Synthetic', population: 20, source: 'Synthetic 3–4 speakers', color: '#8a6100' },
 ]
 
 const gates = [
